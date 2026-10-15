@@ -7,6 +7,8 @@
 # If no project root is given, the default below is used.
 
 set -uo pipefail
+DOCKER_COMPOSE="/usr/local/bin/docker-compose"
+DRUSH_URI="digital.library.pitt.edu"
 PROJECT_ROOT="/opt/bd-islandora"
 SERVICE_NAME="drupal" 
 
@@ -26,10 +28,15 @@ done
 
 [ -d "$PROJECT_ROOT" ] && cd "$PROJECT_ROOT" || { echo "Failed to cd project root directory $PROJECT_ROOT"; exit 1; }
 
+# Drush with parameters
+drush_exec() {
+  "$DOCKER_COMPOSE" exec -T -u nginx -w /var/www/drupal/web "$SERVICE_NAME" /bin/bash -lc "drush --uri=${DRUSH_URI} $*"
+}
+
 # Get the migration ID and status for drush mrs usage
 get_migration_statuses() {
   local group_name="$1"
-  docker-compose exec -T "$SERVICE_NAME" with-contenv bash -lc "drush migrate:status --group=${group_name} --fields=id,status --format=tsv"
+  drush_exec "ms --group=${group_name} --fields=id,status --format=tsv"
 }
 
 # Reset the migration if a previous run died mid-import leaves status(Importing, Rolling back or Stopping). 
@@ -55,7 +62,7 @@ reset_migration() {
     case "${migration_status,,}" in
       importing|"rolling back"|stopping)
         echo "--Migration ${migration_id} is stuck (status: ${migration_status}), resetting to idle"
-        if ! docker-compose exec -T "$SERVICE_NAME" with-contenv bash -lc "drush mrs ${migration_id}"; then
+        if ! drush_exec "mrs ${migration_id}"; then
           echo "--Failed to reset migration: ${migration_id}"
           return 1
         fi
@@ -79,12 +86,11 @@ run_migration_group() {
   local group_name="$1"
 
   echo "=== ${group_name} migration run started at $(date) ===" 
-
   if ! reset_migration "$group_name"; then
     echo "=== ${group_name} reset failed at $(date), exiting without running import ==="
     exit 1
   fi
-  docker-compose exec -T "$SERVICE_NAME" with-contenv bash -lc "drush mim --group=${group_name} --continue-on-failure"  
+  drush_exec "mim --group=${group_name} --continue-on-failure"  
   local exit_code=$?
 
   echo "=== ${group_name} run finished at $(date) with exit code ${exit_code} ===" 
