@@ -3,28 +3,36 @@
 #   1. aspace_ead_migration //migrate all derivative repositories configurated on ui
 #   2. ead_migration  //migrate media with finingaid file to node
 # Usage:
-#   run_aspace_ead_migration.sh [--project-root=/opt/bd-islandora]
-# If no project root is given, the default below is used.
+#   run_aspace_ead_migration.sh [--project-root=/opt/bd-islandora] [--drush-uid=1286]
+# If no project root or drush uid is given, the defaults below are used.
 
 set -uo pipefail
 DOCKER_COMPOSE="/usr/local/bin/docker-compose"
 DRUSH_URI="digital.library.pitt.edu"
 PROJECT_ROOT="/opt/bd-islandora"
 SERVICE_NAME="drupal" 
+DRUSH_USERID=1286   #ingester
 
 usage() {
-  echo "Usage: $0 [--project-root=/opt/bd-islandora]"
+  echo "Usage: $0 [--project-root=/opt/bd-islandora] [--drush-userid=1286]"
 }
 
-# pass project root path as command line arg
+# pass project root path and drush user as command line args
 while [ $# -gt 0 ]; do
   case "$1" in
     --project-root=*) PROJECT_ROOT="${1#*=}"; shift ;;
+    --drush-userid=*) 
+      DRUSH_USERID="${1#*=}"
+      if ! [[ "$DRUSH_USERID" =~ ^[1-9][0-9]*$ ]]; then
+        echo "--drush-userid must be a numberic uid, received: '${DRUSH_USERID}'"
+	usage
+	exit 1
+      fi
+      shift;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1"; usage; exit 1 ;;
   esac
 done
-
 
 [ -d "$PROJECT_ROOT" ] && cd "$PROJECT_ROOT" || { echo "Failed to cd project root directory $PROJECT_ROOT"; exit 1; }
 
@@ -90,7 +98,7 @@ run_migration_group() {
     echo "=== ${group_name} reset failed at $(date), exiting without running import ==="
     exit 1
   fi
-  drush_exec "mim --group=${group_name} --continue-on-failure"  
+  drush_exec "mim --group=${group_name} --userid=${DRUSH_USERID} --continue-on-failure"  
   local exit_code=$?
 
   echo "=== ${group_name} run finished at $(date) with exit code ${exit_code} ===" 
